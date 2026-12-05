@@ -62,7 +62,9 @@ PARAMS = {
     "PAD_INSET": (6.0, "pad recess edge in from the stand's side edge"),
 }
 PAD_D = 7.7                # owner; the stand-in pads only
-FRAME_D = 12.0             # frame depth in front of its rear rim: NOT MEASURED, the stand-in frame only
+FRAME_D = 17.0             # frame depth, rear rim to front (owner 2026-12-05); the stand-in frame only
+FRAME_LIP = 8.0            # the frame's front lip over the picture: NOT measured, the stand-in only
+PHOTO_T, ART_T = 0.4, 0.2  # the stand-in photo: its paper, and the shapes printed on it (proud, so they get a colour)
 R_ROOT_IN, R_ROOT_OUT, R_FOOT_OUT, R_FOOT_IN = 6.0, 3.0, 3.0, 2.0    # baked blends at the joints
 ROOF_DEG = 50.0            # the pad recesses' ceilings in print: a point with flanks this steep (as kbmount's)
 
@@ -266,13 +268,39 @@ def moved(sh, pl):
     return s
 
 
+def photo():
+    """The stand-in photo (model frame): a dark blue print the size of the backing, in front of it, with coloured
+    shapes on its face inside the frame's window. -> [(label, shape, rgb)]"""
+    rot = App.Placement(G.o, App.Rotation(UP, G.BACK_ANG))       # x up the backing, y toward the front, z across
+    y0 = G.BACK_T                                                # the photo's back, on the backing's front
+    y1 = y0 + PHOTO_T
+    out = [("Photo (stand-in)", Part.makeBox(G.BACK_H, PHOTO_T, G.BACK_W, V(G.BOT_S, y0, -G.BACK_W / 2)),
+            (0.04, 0.07, 0.30))]
+    mid = (G.BOT_S + G.TOP_S) / 2
+    def disc(s, z, r):
+        return Part.makeCylinder(r, ART_T, V(s, y1, z), V(0, 1, 0))
+    def poly(pts):
+        w = Part.makePolygon([V(s, y1, z) for s, z in pts + pts[:1]])
+        return Part.Face(w).extrude(V(0, ART_T, 0))
+    shapes = [
+        ("Sun (orange disc)", disc(mid + 30, 16, 13), (0.96, 0.50, 0.10)),
+        ("Triangle (yellow)", poly([(mid - 40, -30), (mid - 40, 4), (mid - 8, -13)]), (0.98, 0.85, 0.15)),
+        ("Square (red)", poly([(mid - 16, 6), (mid - 16, 30), (mid + 8, 30), (mid + 8, 6)]), (0.85, 0.12, 0.15)),
+        ("Dot (teal)", disc(mid - 30, 22, 7), (0.10, 0.75, 0.70)),
+        ("Diamond (magenta)", poly([(mid + 4, -22), (mid + 16, -10), (mid + 28, -22), (mid + 16, -34)]), (0.85, 0.20, 0.65)),
+        ("Dot (white)", disc(mid + 44, -26, 4), (0.95, 0.95, 0.92)),
+    ]
+    return [(l, moved(sh, rot), c) for l, sh, c in out + shapes]
+
+
 def stand_in_frame():
     """The frame (model frame), a plain stand-in: outside FRAME_W x FRAME_H, its rear rim on the backing's back plane,
-    FRAME_D deep (NOT measured), the window the backing sits in cut through."""
+    FRAME_D deep (owner), a rebate for the backing and the photo, the front lip FRAME_LIP (a guess) round the window."""
     rot = App.Placement(G.o, App.Rotation(UP, G.BACK_ANG))       # x up the backing, y toward the front
     outer = Part.makeBox(G.FRAME_H, FRAME_D, G.FRAME_W, V(0, 0, -G.FRAME_W / 2))
-    win = Part.makeBox(G.BACK_H, G.BACK_T + 0.01, G.BACK_W, V(G.BOT_S, -0.01, -G.BACK_W / 2))
-    open_ = Part.makeBox(G.BACK_H - 16, FRAME_D + 1, G.BACK_W - 16, V(G.BOT_S + 8, 0, -G.BACK_W / 2 + 8))
+    win = Part.makeBox(G.BACK_H, G.BACK_T + PHOTO_T + ART_T + 0.01, G.BACK_W, V(G.BOT_S, -0.01, -G.BACK_W / 2))
+    open_ = Part.makeBox(G.BACK_H - 2 * FRAME_LIP, FRAME_D + 1, G.BACK_W - 2 * FRAME_LIP,
+                         V(G.BOT_S + FRAME_LIP, 0, -G.BACK_W / 2 + FRAME_LIP))
     return moved(outer.cut(win).cut(open_), rot)
 
 
@@ -397,21 +425,105 @@ try:
     # --- the assembly, in place ---
     frame = moved(stand_in_frame(), TO_WORLD)
     clash = frame.common(inplace).Volume
-    check(clash < 0.5, f"part clear of the stand-in frame ({clash:.3f} mm3; the frame's depth {FRAME_D} is a guess)")
+    check(clash < 0.5, f"part clear of the stand-in frame ({clash:.3f} mm3; frame {FRAME_D} deep, owner)")
     table = Part.makeBox(300, 300, 3, V(-150, -100, -3))
     pads = [moved(Part.makeCylinder(PAD_D / 2, G.PAD_H, V(G.FOOT_X, 0, zc), V(0, 1, 0)), TO_WORLD)
             for zc in (G.PAD_ZC, -G.PAD_ZC)]
     pad_clash = sum(inplace.common(pd_).Volume for pd_ in pads)
     check(pad_clash < 0.01, f"pads sit in their recesses ({pad_clash:.3f} mm3 overlap)")
+    art = [(l, moved(sh, TO_WORLD), c) for l, sh, c in photo()]
+    pic_clash = sum(frame.common(sh).Volume + inplace.common(sh).Volume for _, sh, _ in art)
+    check(pic_clash < 0.01, f"photo in front of the backing, inside the frame's rebate ({pic_clash:.3f} mm3 overlap)")
+    seen = [l for l, sh, _ in art[1:] if sh.common(moved(Part.makeBox(G.BACK_H - 2 * FRAME_LIP, 40, G.BACK_W - 2 * FRAME_LIP,
+            V(G.BOT_S + FRAME_LIP, 0, -G.BACK_W / 2 + FRAME_LIP)), TO_WORLD.multiply(App.Placement(G.o, App.Rotation(UP, G.BACK_ANG))))).Volume
+            < sh.Volume - 1e-6]
+    check(not seen, f"every shape on the photo inside the frame's window ({seen or 'all'})")
+    # The assembly is the build guide fc-viewer shows (owner's convention, as kbmount_fc.py): one group per step in the
+    # order it goes together, the stand-ins in their own group, a BOM line on everything to print or buy, and an
+    # ExplodeDirection (document frame, mm at the full slider) where the radial explode would be wrong.
     adoc = App.newDocument("frame_stand_assembly")
-    for label, sh in [("Backing + stand (printed)", inplace), ("Frame (stand-in, depth guessed)", frame),
-                      ("Table", table)] + [(f"Pad {i + 1}", s) for i, s in enumerate(pads)]:
-        o = adoc.addObject("Part::Feature", label.split(" ")[0].replace("+", ""))
+    objs = {}
+
+    def feature(label, sh, rgb, name):
+        o = adoc.addObject("Part::Feature", name)
         o.Label = label
         o.Shape = sh
+        o.addProperty("App::PropertyString", "WantColour", "Look", "r g b, 0..1")
+        o.WantColour = " ".join(f"{v:g}" for v in rgb)
+        objs[label] = o
+        return o
+
+    def group(label, members, name):
+        g = adoc.addObject("App::DocumentObjectGroup", name)
+        g.Label = label
+        for m in members:
+            g.addObject(m)
+        return g
+
+    def prop(o, name, kind, grp, doc_, value):
+        if name not in o.PropertiesList:
+            o.addProperty(kind, name, grp, doc_)
+        setattr(o, name, value)
+
+    def bom(o, text):
+        prop(o, "BOM", "App::PropertyString", "Parts list", "the parts-list line this part counts under", text)
+
+    def move(o, v):
+        prop(o, "ExplodeDirection", "App::PropertyVector", "Explode",
+             "fc-viewer: the exploded view moves this along the vector (mm at the full slider)", v)
+
+    frame_o = feature("Frame (owner's: 170 x 185 outside, 17 deep; lip guessed)", frame, (0.62, 0.63, 0.64), "Frame")
+    photo_os = [feature(l, sh, c, f"Photo{i:02d}") for i, (l, sh, c) in enumerate(art)]
+    table_o = feature("Table", table, (0.45, 0.30, 0.18), "Table")
+    part_o = feature("Backing + stand (printed)", inplace, (0.03, 0.03, 0.03), "BackingStand")
+    pad_os = [feature(f"Pad {i + 1} (7.7 x 1.7 rubber)", s_, (0.13, 0.12, 0.11), f"Pad{i + 1}") for i, s_ in enumerate(pads)]
+    photo_g = group("Photo (stand-in: shapes on dark blue)", photo_os, "PhotoGroup")
+    stand_g = group("Stand-ins, not parts", [frame_o, photo_g, table_o], "StandIns")
+    back_g = group("1. Backing + stand: into the rebate behind the photo, turn the holders back over it",
+                   [part_o], "Step1")
+    pads_g = group("2. Pads: stick one in each recess under the foot", pad_os, "Step2")
+    top = group("Picture frame on its printed stand", [stand_g, back_g, pads_g], "Assembly")
+    bom(part_o, "Backing + stand, printed: frame-stand.stl")
+    for o in pad_os:
+        bom(o, "Rubber pad, adhesive, 7.7 dia x 1.7")
+    zero = V(0, 0, 0)
+    for o in adoc.Objects:
+        move(o, zero)                                     # everything stays put unless told otherwise below
+    out_back = TO_WORLD.Rotation.multVec(G.nb)            # out of the backing's back face, in the document frame
+    lift = out_back * 70 + V(0, 0, 20)                    # the backing comes out of the rebate, lifted clear of the table
+    move(back_g, lift)
+    move(pads_g, lift + V(0, 0, -8))                      # the pads follow the foot, and drop off its underside
+    # at the full slider: the parts apart from each other and from the stand-ins
+    off = {part_o: lift}
+    off.update({o: lift + V(0, 0, -8) for o in pad_os})
+    moved_ = {o: o.Shape.translated(v) for o, v in off.items()}
+    others = [frame_o, table_o] + photo_os
+    ps = list(moved_)
+    clash = [(a_.Label, b_.Label) for i, a_ in enumerate(ps) for b_ in ps[i + 1:] + others
+             if moved_[a_].common(moved_.get(b_, b_.Shape)).Volume > 0.01]
+    check(not clash, f"explode: at the full slider nothing overlaps ({clash or 'clear'})")
+    gap = min(moved_[o].distToShape(moved_[part_o])[0] for o in pad_os)
+    check(gap > 5, f"explode: the pads stand {gap:.1f} off the foot")
+    plist = [f"{n} x {k}" for k, n in sorted(__import__("collections").Counter(
+        o.BOM for o in adoc.Objects if getattr(o, "BOM", "")).items())]
+    with open(os.path.join(OUT, "frame-stand-parts.txt"), "w") as f:
+        f.write("\n".join(plist) + "\n")
+    say("parts list: " + "; ".join(plist))
     adoc.recompute()
+    if App.GuiUp:
+        App.Gui.updateGui()
+        for o in adoc.Objects:
+            if not hasattr(o, "WantColour"):
+                continue
+            mat = App.Material()
+            r, g, b = (float(v) for v in o.WantColour.split())
+            mat.DiffuseColor = (r, g, b, 0.0)
+            o.ViewObject.ShapeAppearance = [mat]
+        say(f"assembly: {len(adoc.Objects)} objects coloured (GUI run)")
+    else:
+        say("assembly: headless run, no colours (run under xvfb-run for them)")
     adoc.saveAs(os.path.join(OUT, "frame-stand-assembly.FCStd"))
-    Part.export(adoc.Objects, os.path.join(OUT, "frame-stand-assembly.step"))
+    Part.export([o for o in adoc.Objects if o.TypeId == "Part::Feature"], os.path.join(OUT, "frame-stand-assembly.step"))
     say(f"as printed {bbp.XLength:.1f} x {bbp.YLength:.1f} x {bbp.ZLength:.1f} mm, {printed.Volume / 1000:.1f} cm3")
 except Exception:
     say("FAIL  exception:\n" + traceback.format_exc())
