@@ -84,6 +84,12 @@ DERIVED = {
     "PAD_ZC": "BACK_W / 2 - PAD_INSET - PAD_RECESS_D / 2",
 }
 
+# The model and this script: CC BY-NC 4.0 (owner 2026-12-05, the Printables licence; see cad/LICENSE). FreeCAD's own
+# document fields say so in every FCStd written here (its default is "All rights reserved").
+LICENSE = "CC-BY-NC-4.0"
+LICENSE_URL = "https://creativecommons.org/licenses/by-nc/4.0/"
+AUTHOR = "dvystrcil"
+
 failures = []
 REPORT = os.path.join(OUT, "frame-stand-report.txt")
 open(REPORT, "w").close()
@@ -177,6 +183,24 @@ def build(doc):
     pd.pocket(body, pads, depth=P.PAD_H, reversed=True, name="Pad_recesses")
     doc.recompute()
     return body
+
+
+def licence(doc):
+    """Our licence on a document, before it is saved."""
+    doc.License = LICENSE
+    doc.LicenseURL = LICENSE_URL
+    doc.CreatedBy = AUTHOR
+
+
+def check_saved_licence(path):
+    """The licence as the saved file states it (Document.xml), not as the document in memory holds it."""
+    import re
+    import zipfile
+    xml = zipfile.ZipFile(path).read("Document.xml").decode()
+    got = {k: (re.search(rf'<Property name="{k}" type="App::PropertyString"[^>]*>\s*<String value="([^"]*)"', xml) or [None, None])[1]
+           for k in ("License", "LicenseURL", "CreatedBy")}
+    check(got == {"License": LICENSE, "LicenseURL": LICENSE_URL, "CreatedBy": AUTHOR},
+          f"{os.path.basename(path)}: Document.xml states {got}")
 
 
 def check_history(body, sheet):
@@ -419,7 +443,9 @@ try:
     if FROM:
         say(f"{FROM} left as it is (its baked solids not refreshed)")
     else:
+        licence(doc)
         doc.saveAs(os.path.join(OUT, "frame-stand.FCStd"))
+        check_saved_licence(os.path.join(OUT, "frame-stand.FCStd"))
         say("frame-stand.FCStd: the history (Params sheet, sketches, pads, pockets) + the baked solids")
 
     # --- the assembly, in place ---
@@ -522,7 +548,9 @@ try:
         say(f"assembly: {len(adoc.Objects)} objects coloured (GUI run)")
     else:
         say("assembly: headless run, no colours (run under xvfb-run for them)")
+    licence(adoc)
     adoc.saveAs(os.path.join(OUT, "frame-stand-assembly.FCStd"))
+    check_saved_licence(os.path.join(OUT, "frame-stand-assembly.FCStd"))
     Part.export([o for o in adoc.Objects if o.TypeId == "Part::Feature"], os.path.join(OUT, "frame-stand-assembly.step"))
     say(f"as printed {bbp.XLength:.1f} x {bbp.YLength:.1f} x {bbp.ZLength:.1f} mm, {printed.Volume / 1000:.1f} cm3")
 except Exception:
