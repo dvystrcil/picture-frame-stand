@@ -1,0 +1,17 @@
+# Licensing of every file (https://reuse.software/spec-3.3/). The LAST matching [[annotations]] wins.
+# The model, and the script that builds it (cad/), are CC BY-NC 4.0: the owner's Printables licence (2026-12-05).
+# The script shares the model's licence so the non-commercial term can't be sidestepped by running it. Everything
+# else is MIT. Versions published before this file were MIT and stay so.
+# The texts are in LICENSES/; LICENSE (MIT) and cad/LICENSE (CC BY-NC 4.0) say the same for people.
+version = 1
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 dvystrcil"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "cad/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 dvystrcil"
+SPDX-License-Identifier = "CC-BY-NC-4.0"

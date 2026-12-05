@@ -1,0 +1,10 @@
+The model in this folder, the files its script writes (STL, STEP, FCStd), and the script that builds it are licensed
+under the Creative Commons Attribution-NonCommercial 4.0 International licence (CC BY-NC 4.0):
+https://creativecommons.org/licenses/by-nc/4.0/ . Full text: ../LICENSES/CC-BY-NC-4.0.txt
+
+Copyright (c) 2026 dvystrcil
+
+You may share and adapt them for non-commercial purposes, with credit. Versions published before this
+licence was added (2026-12-05) were released under MIT and stay so.
+
+The rest of the repository is MIT: ../LICENSE.
