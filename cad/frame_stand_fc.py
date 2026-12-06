@@ -3,9 +3,13 @@
 # backing; the new backing drops into the same rebate and the stand is fixed in its swung-out position (no hinge).
 #
 # Owner's numbers (2026-12-05): frame 170 wide x 185 tall; backing 90 wide x 127 tall x 2.5 thick, centred in the frame;
-# the stand's foot stops 90 mm from the bottom of the frame; rubber pads 7.7 dia x 1.7 high in 8.5 recesses. The backing
+# the stand's foot stops 90 mm from the bottom of the frame. The backing
 # fills the 2.5 rebate, so its back face is flush with the frame's rear rim (BACK_RECESS 0). Agreed defaults (owner, same
 # day, all on the sheet): the stand joins the backing 140 up from the frame's bottom edge, the frame leans back 15 deg.
+# Revised (owner, 2026-12-05, r4): the foot is a cylinder lying across the table instead of a flat block on rubber pads
+# (a round foot sits on the table whatever the lean, so the stand suits almost any frame; the pads are dropped), and
+# the stand is cut down to save material: a strip along one side of the backing, half its width at the joint, tapering
+# to a quarter at the foot, the foot a quarter long.
 #
 # Run (FreeCAD 1.x; APP = the FreeCAD AppImage):
 #   ~/.claude/scripts/heavy-run.sh $APP freecadcmd $PWD/cad/frame_stand_fc.py
@@ -19,9 +23,11 @@
 #
 # Model frame (the history's): X horizontal, away from the viewer (back); Y up, the table at Y = 0; Z across the frame,
 # Z = 0 its centre. Origin: the frame's rear bottom edge, where it stands on the table. The backing's back face runs up
-# from there at TILT from vertical. The whole part is one profile in XY padded BACK_W along Z, so
-# Print: on edge, the profile on the bed and the backing's width (Z) up: no supports, and the backing-stand joint lies
-# in every layer. The print frame is the model frame moved +BACK_W/2 in Z.
+# from there at TILT from vertical. The backing is a profile in XY padded BACK_W along Z; the stand and its foot run
+# along the backing's +Z side, flush with it.
+# Print: on edge, the +Z side on the bed (the side the stand and foot are flush with), the backing's width up: no
+# supports; the stand's tapered edge faces up and the foot stands as an upright cylinder. The print frame is the model
+# frame turned half a turn about X (z -> -z, y -> -y) and moved +BACK_W/2 in Z.
 # In place (the -inplace STEP, the assembly): X across, Y back, Z up, table at Z = 0.
 import math
 import os
@@ -51,22 +57,15 @@ PARAMS = {
     "BACK_RECESS": (0.0, "backing's back face in front of the frame's rear rim (owner: the backing fills the rebate)"),
     "TILT": (15.0, "frame's lean back from vertical, deg (agreed default)"),
     "HINGE_S": (140.0, "stand joins the backing this far up the back from the frame's bottom edge (agreed default)"),
-    "FOOT_X": (90.0, "pad centres this far behind the frame's bottom edge, on the table (owner)"),
+    "FOOT_X": (90.0, "the foot touches the table this far behind the frame's bottom edge (owner)"),
     "STAND_T": (3.5, "stand plate thickness"),
     "STAND_START": (3.0, "stand plate runs on into the backing past the joint (kept under BACK_T / sin(angle))"),
-    "FOOT_D": (22.0, "foot block depth, front to back"),
-    "FOOT_H": (8.0, "foot block height"),
-    "PAD_H": (1.7, "rubber pad height (owner)"),
-    "PAD_RECESS_D": (8.5, "pad recess diameter (owner: just over the 7.7 pad)"),
-    "PAD_RECESS": (1.0, "pad recess depth: the pad stands PAD_H - PAD_RECESS proud"),
-    "PAD_INSET": (6.0, "pad recess edge in from the stand's side edge"),
+    "FOOT_DIA": (10.0, "foot: a cylinder lying across, on the table (owner: a round foot, no pads)"),
 }
-PAD_D = 7.7                # owner; the stand-in pads only
 FRAME_D = 17.0             # frame depth, rear rim to front (owner 2026-12-05); the stand-in frame only
 FRAME_LIP = 8.0            # the frame's front lip over the picture: NOT measured, the stand-in only
 PHOTO_T, ART_T = 0.4, 0.2  # the stand-in photo: its paper, and the shapes printed on it (proud, so they get a colour)
-R_ROOT_IN, R_ROOT_OUT, R_FOOT_OUT, R_FOOT_IN = 6.0, 3.0, 3.0, 2.0    # baked blends at the joints
-ROOF_DEG = 50.0            # the pad recesses' ceilings in print: a point with flanks this steep (as kbmount's)
+R_ROOT_IN, R_ROOT_OUT, R_FOOT_OUT, R_FOOT_IN = 6.0, 3.0, 2.0, 2.0    # baked blends at the joints
 
 # Derived cells: sheet formulas, so a hand edit of any row above moves everything. FreeCAD's trig is in degrees.
 DERIVED = {
@@ -77,11 +76,19 @@ DERIVED = {
     "BACK_Y0": "BACK_RECESS * sin(TILT)",
     "HINGE_X": "-BACK_RECESS * cos(TILT) + HINGE_S * sin(TILT)",
     "HINGE_Y": "BACK_RECESS * sin(TILT) + HINGE_S * cos(TILT)",
-    "FOOT_Z": "PAD_H - PAD_RECESS",
-    "FOOT_TOP": "PAD_H - PAD_RECESS + FOOT_H",
-    "STAND_ANG": "atan2(HINGE_Y - FOOT_TOP; HINGE_X - FOOT_X)",
-    "STAND_LEN": "sqrt((HINGE_X - FOOT_X) ^ 2 + (HINGE_Y - FOOT_TOP) ^ 2)",
-    "PAD_ZC": "BACK_W / 2 - PAD_INSET - PAD_RECESS_D / 2",
+    "FOOT_R": "FOOT_DIA / 2",
+    "STAND_ANG": "atan2(HINGE_Y - FOOT_DIA / 2; HINGE_X - FOOT_X)",
+    "STAND_LEN": "sqrt((HINGE_X - FOOT_X) ^ 2 + (HINGE_Y - FOOT_DIA / 2) ^ 2)",
+    # The stand is cut down to a tapered strip along one side of the backing (owner, 2026-12-05): half the backing's
+    # width where it joins it, a quarter (the foot's length) at the foot. One side runs straight, flush with the
+    # backing's side; the other tapers, so it faces up in print and never overhangs. The taper reaches FOOT_W one foot
+    # diameter from the foot's axis, so inside the foot the strip is a little narrower than the foot and stays in it.
+    "STAND_TOP_W": "BACK_W / 2",
+    "FOOT_W": "BACK_W / 4",
+    "STAND_TAPER": "(STAND_TOP_W - FOOT_W) / (STAND_LEN - FOOT_DIA)",
+    "STAND_W0": "FOOT_W - STAND_TAPER * FOOT_DIA",
+    "STAND_W1": "STAND_TOP_W + STAND_TAPER * STAND_START",
+    "SIDE_Z": "BACK_W / 2",
 }
 
 # The model and this script: CC BY-NC 4.0 (owner 2026-12-05, the Printables licence; see cad/LICENSE). FreeCAD's own
@@ -119,7 +126,7 @@ def read_sheet(sheet):
     G.nb = V(math.cos(t), -math.sin(t), 0)          # out of its back face
     G.o = V(G.BACK_X0, G.BACK_Y0, 0)                # the back face's line passes here (s = 0: the frame's bottom)
     G.H = V(G.HINGE_X, G.HINGE_Y, 0)
-    G.B = V(G.FOOT_X, G.FOOT_TOP, 0)
+    G.B = V(G.FOOT_X, G.FOOT_R, 0)                  # the foot's axis; the stand's outer face runs through it
     a = math.radians(G.STAND_ANG)
     G.e = V(math.cos(a), math.sin(a), 0)            # foot -> hinge, along the stand's outer face
     G.p = V(-math.sin(a), math.cos(a), 0)           # into the stand from its outer face (toward the frame)
@@ -141,6 +148,26 @@ def bind_placement(sk, x, y, ang=None):
         sk.setExpression(".Placement.Rotation.Angle", f"Params.{ang}")
 
 
+def polygon(body, name, support, pts):
+    """A closed polygon (corners [(x, y)], numbers or Refs, counter-clockwise) in a sketch attached to `support`'s XZ
+    plane (sketch x = its X, y = its Z): fully constrained, every corner placed by its distances from the origin.
+    For an outline with a slanted edge, which pd.outline (orthogonal only) refuses."""
+    import paramdoc as pd
+    import Sketcher
+    sk = body.newObject("Sketcher::SketchObject", name)
+    sk.AttachmentSupport = [(support, "")]
+    sk.MapMode = "ObjectXZ"
+    q = [V(pd._v(x), pd._v(y), 0) for x, y in pts]
+    n = len(q)
+    lines = [sk.addGeometry(Part.LineSegment(q[i], q[(i + 1) % n]), False) for i in range(n)]
+    for i in range(n):
+        sk.addConstraint(Sketcher.Constraint("Coincident", lines[i], 2, lines[(i + 1) % n], 1))
+    for i, (x, y) in enumerate(pts):
+        pd._distance(sk, "DistanceX", lines[i], 1, x, f"{name}_p{i}_x")
+        pd._distance(sk, "DistanceY", lines[i], 1, y, f"{name}_p{i}_y")
+    return sk
+
+
 def build(doc):
     """The sheet, sketches and features; -> the Body."""
     import paramdoc as pd
@@ -157,30 +184,29 @@ def build(doc):
         ((R("BOT_S"), 0.0), None), ((R("TOP_S"), 0.0), None), ((R("TOP_S"), P.BACK_T), None), ((R("BOT_S"), P.BACK_T), None)])
     bind_placement(bk, "BACK_X0", "BACK_Y0", "BACK_ANG")
     pd.pad(body, bk, P.BACK_W, symmetric=True, name="Backing_pad")
-    # the stand: a strip from the foot block's top up to the backing, its outer face (sketch y = 0) through the foot
-    # point and the hinge point, STAND_T inward, running STAND_START on into the backing
-    st_frame = pd.frame(G.B, G.e, G.p)
-    st = pd.outline(body, "Stand", st_frame, [
-        ((0.0, 0.0), None), ((R("STAND_LEN") + P.STAND_START, 0.0), None),
-        ((R("STAND_LEN") + P.STAND_START, P.STAND_T), None), ((0.0, P.STAND_T), None)])
-    bind_placement(st, "FOOT_X", "FOOT_TOP", "STAND_ANG")
-    pd.pad(body, st, P.BACK_W, symmetric=True, name="Stand_pad")
-    # the foot block, on the pads
-    xy = pd.frame(V(0, 0, 0), V(1, 0, 0), V(0, 1, 0))
-    fx0, fx1 = P.FOOT_X - P.FOOT_D / 2, P.FOOT_X + P.FOOT_D / 2
-    ft = pd.outline(body, "Foot", xy, [
-        ((fx0, R("FOOT_Z")), 1.0), ((fx1, R("FOOT_Z")), 1.0), ((fx1, R("FOOT_TOP")), 2.0), ((fx0, R("FOOT_TOP")), 2.0)])
-    pd.pad(body, ft, P.BACK_W, symmetric=True, name="Foot_pad")
+    # the stand's axes: origin on the foot's axis, X along the stand's outer face toward the joint, Z across
+    ax = body.newObject("PartDesign::CoordinateSystem", "Stand_axes")
+    ax.MapMode = "Deactivated"
+    ax.Placement = App.Placement(G.B, App.Rotation(UP, G.STAND_ANG))
+    bind_placement(ax, "FOOT_X", "FOOT_R", "STAND_ANG")
+    ax.Visibility = False
+    # the stand: a tapered strip in its outer face's plane (sketch x along the stand, y across = model Z), from the
+    # foot's axis up to the backing and STAND_START on into it; padded STAND_T inward
+    zs = R("SIDE_Z")
+    end = R("STAND_LEN") + P.STAND_START
+    st = polygon(body, "Stand", ax, [(0.0, zs), (0.0, zs - R("STAND_W0")), (end, zs - R("STAND_W1")), (end, zs)])
+    pd.pad(body, st, P.STAND_T, reversed=True, name="Stand_pad")
+    # the foot: a cylinder across, on the table, FOOT_W long from the backing's side face
+    xy = pd.frame(V(0, 0, G.SIDE_Z - G.FOOT_W), V(1, 0, 0), V(0, 1, 0))
+    ft = pd.circles(body, "Foot", xy, [(P.FOOT_X, R("FOOT_R"))], R("FOOT_R"))
+    ft.setExpression(".Placement.Base.z", "Params.SIDE_Z - Params.FOOT_W")
+    pd.pad(body, ft, R("FOOT_W"), name="Foot_pad")
     # whatever of the stand pokes through the backing's front face goes: the front stays one flat face
     tr = pd.outline(body, "Front_trim", back_frame, [
         ((-20.0, P.BACK_T), None), ((P.FRAME_H + 20.0, P.BACK_T), None),
         ((P.FRAME_H + 20.0, P.BACK_T + 60.0), None), ((-20.0, P.BACK_T + 60.0), None)])
     bind_placement(tr, "BACK_X0", "BACK_Y0", "BACK_ANG")
     pd.pocket(body, tr, name="Front_trim")
-    # the pad recesses, up from the table plane (sketch normal +Y), two across the foot
-    tbl = pd.frame(V(0, 0, 0), V(1, 0, 0), V(0, 0, -1))
-    pads = pd.circles(body, "Pad_recesses", tbl, [(P.FOOT_X, R("PAD_ZC")), (P.FOOT_X, -R("PAD_ZC"))], P.PAD_RECESS_D / 2)
-    pd.pocket(body, pads, depth=P.PAD_H, reversed=True, name="Pad_recesses")
     doc.recompute()
     return body
 
@@ -211,9 +237,11 @@ def check_history(body, sheet):
     check(not broken, f"history: every feature recomputes ({broken or len(body.Group)} objects)")
     doc = body.Document
     angs = {o.Label: round(o.Placement.Rotation.Angle * (1 if o.Placement.Rotation.Axis.z > 0 else -1) * 180 / math.pi, 4)
-            for o in sk}
-    check(abs(angs["Backing"] - G.BACK_ANG) < 1e-3 and abs(angs["Stand"] - G.STAND_ANG) < 1e-3,
-          f"history: sketch angles follow the sheet (backing {angs['Backing']} = {G.BACK_ANG:.4f}, stand {angs['Stand']} = {G.STAND_ANG:.4f})")
+            for o in sk + [doc.getObject("Stand_axes")]}
+    stand_x = doc.getObject("Stand").Placement.Rotation.multVec(V(1, 0, 0))
+    check((stand_x - G.e).Length < 1e-6, f"history: the stand's sketch runs along the stand ({stand_x})")
+    check(abs(angs["Backing"] - G.BACK_ANG) < 1e-3 and abs(angs["Stand_axes"] - G.STAND_ANG) < 1e-3,
+          f"history: sketch angles follow the sheet (backing {angs['Backing']} = {G.BACK_ANG:.4f}, stand {angs['Stand_axes']} = {G.STAND_ANG:.4f})")
 
 
 def hinge_edit_test(doc, body, sheet):
@@ -224,7 +252,7 @@ def hinge_edit_test(doc, body, sheet):
     sheet.set(sheet.getCellFromAlias("HINGE_S"), "125")
     doc.recompute()
     sh = body.Shape
-    st = doc.getObject("Stand")
+    st = doc.getObject("Stand_axes")
     ok = sh.isValid() and len(sh.Solids) == 1 and abs(st.Placement.Rotation.Angle * 180 / math.pi - float(sheet.get("STAND_ANG"))) < 1e-3
     hx = float(sheet.get("HINGE_X")); hy = float(sheet.get("HINGE_Y"))
     hit = sh.distToShape(Part.Vertex(V(hx, hy, 0)))[0] < 1e-3
@@ -254,13 +282,13 @@ def z_edge_at(sh, pt, tol=0.05):
 
 
 def bake(shape):
-    """Blends at the joints (model frame), then the points over the pad recesses' ceilings."""
-    import teardrop as td
+    """Blends at the joints (model frame)."""
     root_in = line_x(G.o, G.d, G.B + G.p * G.STAND_T, G.e)           # stand's inner face on the backing's back face
-    foot_in = line_x(G.B + G.p * G.STAND_T, G.e, G.B, V(1, 0, 0))     # stand's inner face on the foot's top
+    foot_out = G.B + G.e * G.FOOT_R                                   # stand's outer face (through the axis) on the foot
+    foot_in = G.B + G.p * G.STAND_T + G.e * math.sqrt(G.FOOT_R ** 2 - G.STAND_T ** 2)   # its inner face on the foot
     sh = shape
     for name, pt, r in (("root inside", root_in, R_ROOT_IN), ("root outside", G.H, R_ROOT_OUT),
-                        ("foot outside", G.B, R_FOOT_OUT), ("foot inside", foot_in, R_FOOT_IN)):
+                        ("foot outside", foot_out, R_FOOT_OUT), ("foot inside", foot_in, R_FOOT_IN)):
         es = z_edge_at(sh, pt)
         if len(es) != 1:
             check(False, f"blend {name}: {len(es)} edges at ({pt.x:.2f}, {pt.y:.2f}), wanted 1")
@@ -274,14 +302,10 @@ def bake(shape):
         check(ok, f"blend {name}: R{r:g} at ({pt.x:.2f}, {pt.y:.2f})")
         if ok:
             sh = f
-    r = G.PAD_RECESS_D / 2
-    apex = r / math.sin(math.radians(90 - ROOF_DEG)) - r
-    for zc in (G.PAD_ZC, -G.PAD_ZC):
-        sh = sh.cut(td.point(V(G.FOOT_X, -0.01, zc), V(0, 1, 0), UP, r, G.FOOT_Z + G.PAD_RECESS + 0.01, apex))
     return sh.removeSplitter()
 
 
-TO_PRINT = lambda: App.Placement(V(0, 0, G.BACK_W / 2), App.Rotation())
+TO_PRINT = lambda: App.Placement(V(0, 0, G.BACK_W / 2), App.Rotation(V(1, 0, 0), 180))
 # model -> in place: X across = model Z, Y back = model X, Z up = model Y
 TO_WORLD = App.Placement(App.Matrix(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1))
 
@@ -354,8 +378,9 @@ try:
         read_sheet(sheet)
     check_history(body, sheet)
     say(f"geometry: backing {G.BACK_W:g} x {G.BACK_H:g} x {G.BACK_T:g}, {G.BOT_S:g}..{G.TOP_S:g} up the frame's back; "
-        f"stand joins at {G.HINGE_S:g}, {G.STAND_LEN:.1f} long to the foot top, {G.alpha:.1f} deg off the backing, "
+        f"stand joins at {G.HINGE_S:g}, {G.STAND_LEN:.1f} long to the foot's axis, {G.alpha:.1f} deg off the backing, "
         f"{G.STAND_ANG - 180 + 180:.1f} deg from the table's +X; frame lean {G.TILT:g}")
+    check(G.STAND_T < G.FOOT_R, f"the stand's end lies inside the foot (STAND_T {G.STAND_T} < foot radius {G.FOOT_R})")
     check(G.STAND_START * math.sin(math.radians(G.alpha)) < G.BACK_T,
           f"stand's buried end stays inside the backing ({G.STAND_START * math.sin(math.radians(G.alpha)):.2f} < {G.BACK_T})")
 
@@ -383,19 +408,28 @@ try:
     check(extra < 0.5, f"nothing but the backing in front of its back face (extra {extra:.3f} mm3)")
     check(abs(ahead.Volume - G.BACK_W * G.BACK_H * G.BACK_T) < 0.02 * G.BACK_W * G.BACK_H * G.BACK_T,
           f"backing slab volume {ahead.Volume:.0f} (~{G.BACK_W * G.BACK_H * G.BACK_T:.0f} less its chamfers)")
-    # the foot: on the pads, pad centres FOOT_X behind the frame's bottom edge
+    # the foot: a cylinder across, touching the table along X = FOOT_X, FOOT_W long from the backing's +Z side
     lo = m.optimalBoundingBox()
-    check(abs(lo.YMin - G.FOOT_Z) < 1e-3, f"lowest point {lo.YMin:.3f} = foot underside {G.FOOT_Z:.2f}: "
-          f"the pads ({G.PAD_H} in {G.PAD_RECESS} recesses) stand {G.PAD_H - G.PAD_RECESS:.1f} proud and touch the table")
-    for zc in (G.PAD_ZC, -G.PAD_ZC):
-        sec = m.section(Part.makeLine(V(G.FOOT_X, -5, zc), V(G.FOOT_X, 20, zc)))
-        ys = sorted(v.Point.y for v in sec.Vertexes)
-        check(ys and abs(ys[0] - (G.FOOT_Z + G.PAD_RECESS)) < 1e-3,
-              f"pad recess at X {G.FOOT_X:g}, Z {zc:+.2f}: ceiling {ys[0] if ys else None} ({G.PAD_RECESS} deep)")
-        ring = m.section(Part.makeLine(V(G.FOOT_X - 10, G.FOOT_Z + 0.5, zc), V(G.FOOT_X + 10, G.FOOT_Z + 0.5, zc)))
-        xs = sorted(v.Point.x for v in ring.Vertexes if abs(v.Point.x - G.FOOT_X) < 6)
-        check(len(xs) == 2 and abs((xs[1] - xs[0]) - G.PAD_RECESS_D) < 1e-3,
-              f"pad recess dia {xs[1] - xs[0] if len(xs) == 2 else xs} (owner 8.5 for a {PAD_D} pad)")
+    check(abs(lo.YMin) < 1e-3 and abs(lo.ZMax - G.SIDE_Z) < 1e-3,
+          f"lowest point {lo.YMin:.3f}: the foot on the table; the +Z side (flush) at {lo.ZMax:.3f}")
+    low = m.section(Part.makeLine(V(G.FOOT_X, 0.5, -G.BACK_W), V(G.FOOT_X, 0.5, G.BACK_W)))
+    zs = sorted(v.Point.z for v in low.Vertexes)
+    check(len(zs) == 2 and abs(zs[1] - G.SIDE_Z) < 1e-3 and abs(zs[1] - zs[0] - G.FOOT_W) < 1e-3,
+          f"foot on the table at X {G.FOOT_X:g}: {zs[1] - zs[0] if len(zs) == 2 else zs} long (BACK_W / 4 = {G.FOOT_W:g})")
+    feet = [f for f in m.Faces if isinstance(f.Surface, Part.Cylinder) and abs(f.Surface.Radius - G.FOOT_R) < 1e-6
+            and abs(f.Surface.Axis.z) > 0.9999]
+    check(feet and all(V(f.Surface.Center.x - G.FOOT_X, f.Surface.Center.y - G.FOOT_R, 0).Length < 1e-6 for f in feet),
+          f"foot: dia {G.FOOT_DIA:g} cylinder, axis at ({G.FOOT_X:g}, {G.FOOT_R:g}) across ({len(feet)} faces)")
+    # the stand's width: half the backing's at the joint, tapering to the foot's; flush with the +Z side all the way
+    for d, want in ((G.STAND_LEN - 15, G.FOOT_W + G.STAND_TAPER * (G.STAND_LEN - 15 - G.FOOT_DIA)),
+                    (G.STAND_LEN / 2, G.FOOT_W + G.STAND_TAPER * (G.STAND_LEN / 2 - G.FOOT_DIA))):
+        c = G.B + G.e * d + G.p * (G.STAND_T / 2)
+        sec = m.section(Part.makeLine(V(c.x, c.y, -G.BACK_W), V(c.x, c.y, G.BACK_W)))
+        zs = sorted(v.Point.z for v in sec.Vertexes)
+        check(len(zs) == 2 and abs(zs[1] - G.SIDE_Z) < 1e-3 and abs(zs[1] - zs[0] - want) < 1e-3,
+              f"stand {d:.0f} up from the foot's axis: {zs[1] - zs[0] if len(zs) == 2 else zs} wide (want {want:.2f}), "
+              f"flush with the side")
+    say(f"stand: {G.STAND_TOP_W:g} wide at the joint (BACK_W / 2), {G.FOOT_W:g} at the foot (BACK_W / 4)")
     # the frame stands on its rear bottom edge (origin) and the foot: centre of support check for the stand-in frame
     check(m.BoundBox.XMax < 200 and m.BoundBox.YMax < G.FRAME_H, f"part inside the frame's outline seen from the side "
           f"(X {m.BoundBox.XMin:.1f}..{m.BoundBox.XMax:.1f}, Y {m.BoundBox.YMin:.1f}..{m.BoundBox.YMax:.1f})")
@@ -453,10 +487,17 @@ try:
     clash = frame.common(inplace).Volume
     check(clash < 0.5, f"part clear of the stand-in frame ({clash:.3f} mm3; frame {FRAME_D} deep, owner)")
     table = Part.makeBox(300, 300, 3, V(-150, -100, -3))
-    pads = [moved(Part.makeCylinder(PAD_D / 2, G.PAD_H, V(G.FOOT_X, 0, zc), V(0, 1, 0)), TO_WORLD)
-            for zc in (G.PAD_ZC, -G.PAD_ZC)]
-    pad_clash = sum(inplace.common(pd_).Volume for pd_ in pads)
-    check(pad_clash < 0.01, f"pads sit in their recesses ({pad_clash:.3f} mm3 overlap)")
+    on_table = inplace.distToShape(table)[0]
+    check(on_table < 1e-3 and inplace.common(table).Volume < 0.01, f"the foot rests on the table ({on_table:.4f} gap)")
+    # one-sided stand: it stands on the frame's rear bottom edge and the foot; the frame's centre of mass (it outweighs
+    # the print) must lie inside that outline seen from above, with room to spare sideways
+    cm = frame.Solids[0].CenterOfMass if len(frame.Solids) == 1 else None
+    check(cm is not None, f"stand-in frame is one solid ({len(frame.Solids)})")
+    poly = [(-G.FRAME_W / 2, 0.0), (G.FRAME_W / 2, 0.0), (G.SIDE_Z, G.FOOT_X), (G.SIDE_Z - G.FOOT_W, G.FOOT_X)]
+    margin = min(((bx - ax_) * (cm.y - ay) - (by - ay) * (cm.x - ax_)) / math.hypot(bx - ax_, by - ay)
+                 for (ax_, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]))
+    check(margin > 10, f"stable: the frame's centre of mass ({cm.x:.1f}, {cm.y:.1f}) is {margin:.1f} inside the outline "
+          f"of the frame's bottom edge and the foot")
     art = [(l, moved(sh, TO_WORLD), c) for l, sh, c in photo()]
     pic_clash = sum(frame.common(sh).Volume + inplace.common(sh).Volume for _, sh, _ in art)
     check(pic_clash < 0.01, f"photo in front of the backing, inside the frame's rebate ({pic_clash:.3f} mm3 overlap)")
@@ -502,34 +543,26 @@ try:
     photo_os = [feature(l, sh, c, f"Photo{i:02d}") for i, (l, sh, c) in enumerate(art)]
     table_o = feature("Table", table, (0.45, 0.30, 0.18), "Table")
     part_o = feature("Backing + stand (printed)", inplace, (0.03, 0.03, 0.03), "BackingStand")
-    pad_os = [feature(f"Pad {i + 1} (7.7 x 1.7 rubber)", s_, (0.13, 0.12, 0.11), f"Pad{i + 1}") for i, s_ in enumerate(pads)]
     photo_g = group("Photo (stand-in: shapes on dark blue)", photo_os, "PhotoGroup")
     stand_g = group("Stand-ins, not parts", [frame_o, photo_g, table_o], "StandIns")
     back_g = group("1. Backing + stand: into the rebate behind the photo, turn the holders back over it",
                    [part_o], "Step1")
-    pads_g = group("2. Pads: stick one in each recess under the foot", pad_os, "Step2")
-    top = group("Picture frame on its printed stand", [stand_g, back_g, pads_g], "Assembly")
+    top = group("Picture frame on its printed stand", [stand_g, back_g], "Assembly")
     bom(part_o, "Backing + stand, printed: frame-stand.stl")
-    for o in pad_os:
-        bom(o, "Rubber pad, adhesive, 7.7 dia x 1.7")
     zero = V(0, 0, 0)
     for o in adoc.Objects:
         move(o, zero)                                     # everything stays put unless told otherwise below
     out_back = TO_WORLD.Rotation.multVec(G.nb)            # out of the backing's back face, in the document frame
     lift = out_back * 70 + V(0, 0, 20)                    # the backing comes out of the rebate, lifted clear of the table
     move(back_g, lift)
-    move(pads_g, lift + V(0, 0, -8))                      # the pads follow the foot, and drop off its underside
     # at the full slider: the parts apart from each other and from the stand-ins
     off = {part_o: lift}
-    off.update({o: lift + V(0, 0, -8) for o in pad_os})
     moved_ = {o: o.Shape.translated(v) for o, v in off.items()}
     others = [frame_o, table_o] + photo_os
     ps = list(moved_)
     clash = [(a_.Label, b_.Label) for i, a_ in enumerate(ps) for b_ in ps[i + 1:] + others
              if moved_[a_].common(moved_.get(b_, b_.Shape)).Volume > 0.01]
     check(not clash, f"explode: at the full slider nothing overlaps ({clash or 'clear'})")
-    gap = min(moved_[o].distToShape(moved_[part_o])[0] for o in pad_os)
-    check(gap > 5, f"explode: the pads stand {gap:.1f} off the foot")
     plist = [f"{n} x {k}" for k, n in sorted(__import__("collections").Counter(
         o.BOM for o in adoc.Objects if getattr(o, "BOM", "")).items())]
     with open(os.path.join(OUT, "frame-stand-parts.txt"), "w") as f:
